@@ -1,0 +1,21 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function householdMember(householdId) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
+    }
+
+    match /households/{householdId}/members/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /households/{householdId}/template/{itemId} {
+      allow read, create, update: if householdMember(householdId);
+    }
+
+    match /households/{householdId}/shopping/{itemId} {
+      allow read, create, update: if householdMember(householdId);
+    }
+  }
+}

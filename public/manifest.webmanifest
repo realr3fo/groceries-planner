@@ -1,0 +1,11 @@
+{
+  "name": "Groceries Planner",
+  "short_name": "Groceries",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ec",
+  "theme_color": "#f7f5ec",
+  "icons": [
+    { "src": "/basket.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

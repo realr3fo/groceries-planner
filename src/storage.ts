@@ -1,0 +1,170 @@
+import { useEffect, useRef, useState } from 'react'
+import { get, set } from 'idb-keyval'
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import type { User } from 'firebase/auth'
+import { collection, onSnapshot, writeBatch, doc } from 'firebase/firestore'
+import { connect, householdId } from './sync'
+import { initialData, seed } from './model'
+import type { PlannerData, Records } from './model'
+
+const firebase = connect()
+const storageKey = 'groceries-planner.v1'
+
+type Change = {
+  [K in keyof Records]: { key: K; id: string; fields: Partial<Records[K]> }
+}[keyof Records]
+
+function applyChanges(data: PlannerData, changes: Change[]) {
+  const template = new Map(data.template.map(item => [item.id, item]))
+  const shopping = new Map(data.shopping.map(item => [item.id, item]))
+  for (const { key, id, fields } of changes) {
+    if (key === 'template') template.set(id, { ...template.get(id), ...fields, id } as Records['template'])
+    else shopping.set(id, { ...shopping.get(id), ...fields, id } as Records['shopping'])
+  }
+  return { template: [...template.values()], shopping: [...shopping.values()] }
+}
+
+export function usePlanner() {
+  const [data, setData] = useState(initialData)
+  const dataRef = useRef(data)
+  const [ready, setReady] = useState(false)
+  const [user, setUser] = useState<User | null>(null)
+  const [authReady, setAuthReady] = useState(!firebase)
+  const [pending, setPending] = useState(false)
+  const [online, setOnline] = useState(navigator.onLine)
+  const [fromCache, setFromCache] = useState(false)
+  const [error, setError] = useState('')
+  const [accessDenied, setAccessDenied] = useState(false)
+
+  function update(data: PlannerData) {
+    dataRef.current = data
+    setData(data)
+  }
+
+  useEffect(() => {
+    const updateNetwork = () => setOnline(navigator.onLine)
+    window.addEventListener('online', updateNetwork)
+    window.addEventListener('offline', updateNetwork)
+    return () => {
+      window.removeEventListener('online', updateNetwork)
+      window.removeEventListener('offline', updateNetwork)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (firebase) {
+      return onAuthStateChanged(firebase.auth, user => {
+        update(initialData)
+        setReady(false)
+        setError('')
+        setAccessDenied(false)
+        setPending(false)
+        setUser(user)
+        setAuthReady(true)
+      })
+    }
+    let active = true
+    get<PlannerData>(storageKey).then(saved => {
+      if (active && saved) update(saved)
+    }).catch(() => {
+      if (active) setError('This browser could not load saved groceries.')
+    }).finally(() => {
+      if (active) setReady(true)
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!firebase || !user) return
+    const db = firebase.db
+    const template = collection(db, 'households', householdId, 'template')
+    const shopping = collection(db, 'households', householdId, 'shopping')
+    const state = {
+      template: { received: false, pending: false, cache: false },
+      shopping: { received: false, pending: false, cache: false },
+    }
+    function refreshStatus() {
+      setPending(state.template.pending || state.shopping.pending)
+      setFromCache(state.template.cache || state.shopping.cache)
+      setReady(state.template.received && state.shopping.received)
+    }
+    function onError(error: { code: string }) {
+      setAccessDenied(error.code === 'permission-denied')
+      setError(error.code === 'permission-denied'
+        ? 'This account does not have access to the household.'
+        : 'Could not load the household. Check your connection and reload.')
+    }
+    function listenToLists() {
+      const stopTemplate = onSnapshot(template, { includeMetadataChanges: true }, snapshot => {
+        const byId = new Map(seed.map(item => [item.id, item]))
+        for (const record of snapshot.docs) {
+          byId.set(record.id, { ...byId.get(record.id), ...record.data(), id: record.id } as Records['template'])
+        }
+        update({ ...dataRef.current, template: [...byId.values()] })
+        state.template = { received: true, pending: snapshot.metadata.hasPendingWrites, cache: snapshot.metadata.fromCache }
+        refreshStatus()
+      }, onError)
+      const stopShopping = onSnapshot(shopping, { includeMetadataChanges: true }, snapshot => {
+        update({ ...dataRef.current, shopping: snapshot.docs.map(record => ({ ...record.data(), id: record.id }) as Records['shopping']) })
+        state.shopping = { received: true, pending: snapshot.metadata.hasPendingWrites, cache: snapshot.metadata.fromCache }
+        refreshStatus()
+      }, onError)
+      return () => { stopTemplate(); stopShopping() }
+    }
+
+    let stopLists: (() => void) | undefined
+    const membership = doc(db, 'households', householdId, 'members', user.uid)
+    const stopMembership = onSnapshot(membership, { includeMetadataChanges: true }, snapshot => {
+      if (snapshot.exists()) {
+        setAccessDenied(false)
+        setError('')
+        stopLists ??= listenToLists()
+      } else if (!snapshot.metadata.fromCache) {
+        stopLists?.()
+        stopLists = undefined
+        update(initialData)
+        setAccessDenied(true)
+        setError('This account does not have access to the household.')
+      }
+    }, onError)
+    return () => { stopMembership(); stopLists?.() }
+  }, [user])
+
+  function commit(changes: Change[]) {
+    if (!changes.length) return
+    if (firebase && user) {
+      const batch = writeBatch(firebase.db)
+      for (const { key, id, fields } of changes) {
+        batch.set(doc(firebase.db, 'households', householdId, key, id), fields, { merge: true })
+      }
+      void batch.commit().catch(() => setError('The household could not save that change.'))
+      return
+    }
+    saveLocal(applyChanges(dataRef.current, changes))
+  }
+
+  function saveLocal(data: PlannerData) {
+    dataRef.current = data
+    void set(storageKey, data).catch(() => {
+      setError('Changes could not be saved on this device.')
+    }).finally(() => {
+      if (dataRef.current === data) setData(data)
+    })
+  }
+
+  function replaceLocal(data: PlannerData) {
+    if (!firebase) saveLocal(data)
+  }
+
+  function login(email: string, password: string) {
+    if (!firebase) return
+    return signInWithEmailAndPassword(firebase.auth, email, password)
+  }
+
+  function logout() {
+    if (!firebase) return
+    return signOut(firebase.auth)
+  }
+
+  return { data, ready, authReady, user, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, replaceLocal, login, logout }
+}
