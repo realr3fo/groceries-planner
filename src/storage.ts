@@ -4,7 +4,7 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebas
 import type { User } from 'firebase/auth'
 import { collection, onSnapshot, writeBatch, doc } from 'firebase/firestore'
 import { connect, householdId } from './sync'
-import { initialData, seed } from './model'
+import { initialData, seed, starterBundles } from './model'
 import type { PlannerData, Records } from './model'
 
 const firebase = connect()
@@ -17,11 +17,13 @@ type Change = {
 function applyChanges(data: PlannerData, changes: Change[]) {
   const template = new Map(data.template.map(item => [item.id, item]))
   const shopping = new Map(data.shopping.map(item => [item.id, item]))
+  const bundles = new Map(data.bundles.map(item => [item.id, item]))
   for (const { key, id, fields } of changes) {
     if (key === 'template') template.set(id, { ...template.get(id), ...fields, id } as Records['template'])
+    else if (key === 'bundles') bundles.set(id, { ...bundles.get(id), ...fields, id } as Records['bundles'])
     else shopping.set(id, { ...shopping.get(id), ...fields, id } as Records['shopping'])
   }
-  return { template: [...template.values()], shopping: [...shopping.values()] }
+  return { template: [...template.values()], shopping: [...shopping.values()], bundles: [...bundles.values()] }
 }
 
 export function usePlanner() {
@@ -65,7 +67,7 @@ export function usePlanner() {
     }
     let active = true
     get<PlannerData>(storageKey).then(saved => {
-      if (active && saved) update(saved)
+      if (active && saved) update({ ...saved, bundles: saved.bundles ?? starterBundles })
     }).catch(() => {
       if (active) setError('This browser could not load saved groceries.')
     }).finally(() => {
@@ -79,14 +81,17 @@ export function usePlanner() {
     const db = firebase.db
     const template = collection(db, 'households', householdId, 'template')
     const shopping = collection(db, 'households', householdId, 'shopping')
+    const bundles = collection(db, 'households', householdId, 'bundles')
     const state = {
+      bundles: { received: false, pending: false, cache: false },
       template: { received: false, pending: false, cache: false },
       shopping: { received: false, pending: false, cache: false },
     }
     function refreshStatus() {
-      setPending(state.template.pending || state.shopping.pending)
-      setFromCache(state.template.cache || state.shopping.cache)
-      setReady(state.template.received && state.shopping.received)
+      const lists = Object.values(state)
+      setPending(lists.some(list => list.pending))
+      setFromCache(lists.some(list => list.cache))
+      setReady(lists.every(list => list.received))
     }
     function onError(error: { code: string }) {
       setAccessDenied(error.code === 'permission-denied')
@@ -109,7 +114,16 @@ export function usePlanner() {
         state.shopping = { received: true, pending: snapshot.metadata.hasPendingWrites, cache: snapshot.metadata.fromCache }
         refreshStatus()
       }, onError)
-      return () => { stopTemplate(); stopShopping() }
+      const stopBundles = onSnapshot(bundles, { includeMetadataChanges: true }, snapshot => {
+        const byId = new Map(starterBundles.map(bundle => [bundle.id, bundle]))
+        for (const record of snapshot.docs) {
+          byId.set(record.id, { ...byId.get(record.id), ...record.data(), id: record.id } as Records['bundles'])
+        }
+        update({ ...dataRef.current, bundles: [...byId.values()] })
+        state.bundles = { received: true, pending: snapshot.metadata.hasPendingWrites, cache: snapshot.metadata.fromCache }
+        refreshStatus()
+      }, onError)
+      return () => { stopTemplate(); stopShopping(); stopBundles() }
     }
 
     let stopLists: (() => void) | undefined
@@ -143,6 +157,16 @@ export function usePlanner() {
     saveLocal(applyChanges(dataRef.current, changes))
   }
 
+  function undoShoppingAdditions(additions: Records['shopping'][]) {
+    const shopping = new Map(dataRef.current.shopping.map(item => [item.id, item]))
+    commit(additions.flatMap(addition => {
+      const item = shopping.get(addition.id)
+      return item?.status === 'open' && item.added === addition.added
+        ? [{ key: 'shopping', id: item.id, fields: { status: 'removed' } }]
+        : []
+    }))
+  }
+
   function saveLocal(data: PlannerData) {
     dataRef.current = data
     void set(storageKey, data).catch(() => {
@@ -166,5 +190,5 @@ export function usePlanner() {
     return signOut(firebase.auth)
   }
 
-  return { data, ready, authReady, user, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, replaceLocal, login, logout }
+  return { data, ready, authReady, user, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, undoShoppingAdditions, replaceLocal, login, logout }
 }

@@ -1,6 +1,8 @@
 export const categories = ['Produce', 'Dairy & eggs', 'Meat & fish', 'Pantry', 'Frozen', 'Household', 'Other']
 export const locations = ['Fridge', 'Freezer', 'Pantry', 'Cupboard'] as const
 export type Location = typeof locations[number]
+export const people = ['Refo', 'Hanna', 'Both'] as const
+export type Person = typeof people[number]
 
 export interface Grocery {
   id: string
@@ -10,7 +12,8 @@ export interface Grocery {
   quantity: string
   unit: string
   note: string
-  usualUser: '' | 'Refo' | 'Hanna' | 'Both'
+  usualUser: '' | Person
+  icon?: string
   order: number
   deleted?: boolean
 }
@@ -18,6 +21,7 @@ export interface Grocery {
 export interface ShoppingItem {
   id: string
   groceryId?: string
+  icon?: string
   name: string
   category: string
   quantity: string
@@ -26,14 +30,24 @@ export interface ShoppingItem {
   added: number
 }
 
+export interface GroceryBundle {
+  id: string
+  name: string
+  person: Person
+  groceryIds: string[]
+  deleted?: boolean
+}
+
 export interface Records {
   template: Grocery
   shopping: ShoppingItem
+  bundles: GroceryBundle
 }
 
 export interface PlannerData {
   template: Grocery[]
   shopping: ShoppingItem[]
+  bundles: GroceryBundle[]
 }
 
 export const emptyGrocery = {
@@ -67,7 +81,16 @@ export const seed: Grocery[] = starter.map(([name, category, location, quantity 
   ...emptyGrocery, id: 'starter-' + order, name, category, location, quantity, unit, order,
 }))
 
-export const initialData: PlannerData = { template: seed, shopping: [] }
+export const starterBundles: GroceryBundle[] = [
+  { id: 'refo-breakfast', name: 'Breakfast', person: 'Refo', groceryIds: [] },
+  { id: 'hanna-breakfast', name: 'Breakfast', person: 'Hanna', groceryIds: [] },
+]
+
+export const initialData: PlannerData = { template: seed, shopping: [], bundles: starterBundles }
+
+export function bundleTitle(bundle: Pick<GroceryBundle, 'person' | 'name'>) {
+  return bundle.person === 'Both' ? bundle.name : `${bundle.person}’s ${bundle.name[0]?.toLocaleLowerCase() ?? ''}${bundle.name.slice(1)}`
+}
 export const templateKey = (id: string) => 'template-' + id
 
 export function group<T>(items: T[], key: (item: T) => string, preferred: readonly string[]) {

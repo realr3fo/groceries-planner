@@ -1,5 +1,5 @@
-import { locations } from './model'
-import type { Grocery, PlannerData, ShoppingItem } from './model'
+import { locations, people, starterBundles } from './model'
+import type { Grocery, GroceryBundle, PlannerData, ShoppingItem } from './model'
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -15,6 +15,7 @@ function id(value: unknown): value is string {
 
 function isGrocery(value: unknown): value is Grocery {
   return isObject(value) && id(value.id) && typeof value.name === 'string' && Boolean(value.name.trim())
+    && (value.icon === undefined || typeof value.icon === 'string' && value.icon.length <= 16)
     && text(value.category) && text(value.quantity) && text(value.unit) && text(value.note)
     && locations.some(location => location === value.location)
     && ['', 'Refo', 'Hanna', 'Both'].includes(String(value.usualUser))
@@ -24,10 +25,18 @@ function isGrocery(value: unknown): value is Grocery {
 
 function isShoppingItem(value: unknown): value is ShoppingItem {
   return isObject(value) && id(value.id) && typeof value.name === 'string' && Boolean(value.name.trim())
+    && (value.icon === undefined || typeof value.icon === 'string' && value.icon.length <= 16)
     && text(value.category) && text(value.quantity) && text(value.unit)
     && ['open', 'done', 'removed'].includes(String(value.status))
     && typeof value.added === 'number' && Number.isFinite(value.added)
     && (value.groceryId === undefined || id(value.groceryId))
+}
+
+function isBundle(value: unknown): value is GroceryBundle {
+  return isObject(value) && id(value.id) && typeof value.name === 'string' && Boolean(value.name.trim())
+    && people.some(person => person === value.person) && Array.isArray(value.groceryIds)
+    && value.groceryIds.every(id)
+    && (value.deleted === undefined || typeof value.deleted === 'boolean')
 }
 
 export function readBackup(source: string): PlannerData {
@@ -38,5 +47,10 @@ export function readBackup(source: string): PlannerData {
       || new Set(value.shopping.map(item => item.id)).size !== value.shopping.length) {
     throw new Error('Invalid groceries backup')
   }
-  return { template: value.template, shopping: value.shopping }
+  const bundles = value.bundles ?? starterBundles
+  if (!Array.isArray(bundles) || !bundles.every(isBundle)
+      || new Set(bundles.map(bundle => bundle.id)).size !== bundles.length) {
+    throw new Error('Invalid groceries backup')
+  }
+  return { template: value.template, shopping: value.shopping, bundles }
 }

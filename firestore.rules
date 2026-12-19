@@ -14,6 +14,10 @@ service cloud.firestore {
       allow read, create, update: if householdMember(householdId);
     }
 
+    match /households/{householdId}/bundles/{bundleId} {
+      allow read, create, update: if householdMember(householdId);
+    }
+
     match /households/{householdId}/shopping/{itemId} {
       allow read, create, update: if householdMember(householdId);
     }

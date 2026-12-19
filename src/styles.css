@@ -151,3 +151,29 @@ dialog::backdrop { background: #14291e75; }
   .template-heading h2 { font-size: 26px; }
   .todoist { padding: 11px; }
 }
+
+.grocery-icon { display: inline-block; flex: none; font-size: 19px; line-height: 1.15; text-align: center; }
+.grocery-check .grocery-icon, .fridge-item .grocery-icon { width: 23px; }
+.chip .grocery-icon { font-size: 17px; }
+.fridge-item { display: flex; align-items: center; gap: 7px; }
+.fridge-item > div { min-width: 0; }
+.bundles { margin-top: 15px; }
+.bundles-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.bundles-heading h3 { font-family: Georgia, serif; font-size: 22px; letter-spacing: -.035em; }
+.bundles-heading .text-button { display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.bundle-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bundle-card { position: relative; display: flex; min-width: 0; border-radius: 15px; border: 1px solid #cbd9c7; background: #f1f6ed; }
+.bundle-card.bundle-warm { border-color: #e5d7a9; background: #fff3ce; }
+.bundle-main { width: 100%; padding: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; border: 0; border-radius: inherit; background: transparent; text-align: left; }
+.bundle-main:hover:not(:disabled) { box-shadow: inset 0 0 0 1px #788d71; }
+.bundle-main:disabled { opacity: 1; }
+.bundle-main strong { overflow-wrap: anywhere; font-size: 15px; line-height: 1.25; }
+.bundle-edit { position: absolute; top: 0; right: 0; }
+.bundle-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 12px; }
+.bundle-preview .grocery-icon { font-size: 16px; }
+.bundle-action { margin-top: auto; display: flex; align-items: center; gap: 4px; color: var(--green); font-size: 12px; font-weight: 750; }
+.bundle-picker { min-width: 0; margin: 0; padding: 5px 10px 8px; max-height: 33dvh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.bundle-picker legend { padding-inline: 5px; font-size: 13px; font-weight: 700; }
+.dialog-form .bundle-option { display: flex; align-items: center; min-height: 44px; gap: 7px; padding: 4px 2px; cursor: pointer; }
+.bundle-option input { width: 20px; height: 20px; min-height: 0; margin: 0 4px 0 0; flex: none; accent-color: var(--green); }
+.bundle-delete { justify-self: center; color: #85412e; }
