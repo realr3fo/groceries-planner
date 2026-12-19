@@ -152,9 +152,6 @@ dialog::backdrop { background: #14291e75; }
   .todoist { padding: 11px; }
 }
 
-.grocery-icon { display: inline-block; flex: none; font-size: 25px; line-height: 1.15; text-align: center; }
-.grocery-check .grocery-icon, .fridge-item .grocery-icon { width: 29px; }
-.chip .grocery-icon { font-size: 23px; }
 .fridge-item { display: flex; align-items: center; gap: 7px; }
 .fridge-item > div { min-width: 0; }
 .bundles { margin-top: 15px; }
@@ -169,7 +166,6 @@ dialog::backdrop { background: #14291e75; }
 .bundle-main strong { overflow-wrap: anywhere; font-size: 15px; line-height: 1.25; }
 .bundle-edit { position: absolute; top: 0; right: 0; }
 .bundle-preview { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 12px; }
-.bundle-preview .grocery-icon { font-size: 22px; }
 .bundle-action { margin-top: auto; display: flex; align-items: center; gap: 4px; color: var(--green); font-size: 12px; font-weight: 750; }
 .bundle-picker { min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
 .bundle-picker h3 { margin-bottom: 6px; font-size: 14px; }
@@ -180,3 +176,22 @@ dialog::backdrop { background: #14291e75; }
 .bundle-option .secondary { min-width: 68px; padding-inline: 8px; }
 .bundle-footer { position: sticky; bottom: -20px; display: flex; justify-content: flex-end; gap: 12px; background: var(--paper); border-top: 1px solid var(--line); margin: 0 -20px -20px; padding: 10px 20px max(10px, env(safe-area-inset-bottom)); }
 .bundle-delete { margin-right: auto; color: #85412e; }
+
+.grocery-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: #355a47;
+  background: #e4eee1;
+}
+.grocery-icon svg { width: 68%; height: 68%; }
+.grocery-icon[data-tone="blue"] { color: #31596f; background: #e1edf2; }
+.grocery-icon[data-tone="gold"] { color: #805a23; background: #f4ead4; }
+.grocery-icon[data-tone="rose"] { color: #8d4a39; background: #f5e4dc; }
+.grocery-icon[data-tone="plum"] { color: #68516f; background: #eee5ef; }
+.chip .grocery-icon { width: 29px; height: 29px; }
+.bundle-preview .grocery-icon { width: 24px; height: 24px; border-radius: 7px; }
+.icon-select { display: flex; align-items: center; gap: 8px; }

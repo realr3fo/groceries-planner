@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { del, get, set } from 'idb-keyval'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
 import type { User } from 'firebase/auth'
-import { collection, onSnapshot, runTransaction, writeBatch, doc } from 'firebase/firestore'
+import { collection, increment, onSnapshot, runTransaction, writeBatch, doc } from 'firebase/firestore'
 import { connect, fetchMember, householdId } from './sync'
 import { initialData, seed, starterBundles } from './model'
 import type { PlannerData, Records } from './model'
@@ -233,7 +233,7 @@ export function usePlanner() {
     if (!navigator.onLine) throw new Error('You need a connection to join the household.')
     const batch = writeBatch(db)
     batch.set(memberRef, { fullName, invite })
-    batch.update(inviteRef, { usedBy: uid })
+    batch.update(inviteRef, { usedBy: uid, remaining: increment(-1) })
     await batch.commit()
     setAccessDenied(false)
     setMembershipVersion(current => current + 1)

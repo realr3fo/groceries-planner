@@ -20,7 +20,8 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
 }
 
 function ItemIcon({ item }: { item: Pick<Grocery, 'name' | 'category' | 'icon'> }) {
-  return <span className="grocery-icon" aria-hidden="true">{groceryIcon(item)}</span>
+  const { Icon, tone } = groceryIcon(item)
+  return <span className="grocery-icon" data-tone={tone} aria-hidden="true"><Icon strokeWidth={1.9} /></span>
 }
 
 function EditGrocery({ grocery, save, close }: { grocery?: Grocery; save: (item: typeof emptyGrocery & Pick<Grocery, 'icon'>) => void; close: () => void }) {
@@ -39,10 +40,11 @@ function EditGrocery({ grocery, save, close }: { grocery?: Grocery; save: (item:
         <label>Quantity<input value={form.quantity} onChange={event => setForm({ ...form, quantity: event.target.value })} maxLength={24} placeholder="e.g. 2" /></label>
         <label>Unit<input value={form.unit} onChange={event => setForm({ ...form, unit: event.target.value })} maxLength={24} placeholder="e.g. L" /></label>
       </div>
-      <label>Icon<select value={form.icon} onChange={event => setForm({ ...form, icon: event.target.value })}>
-        <option value="">Automatic · {groceryIcon({ ...form, icon: '' })}</option>
-        {iconOptions.map(({ icon, label }) => <option key={icon} value={icon}>{icon} {label}</option>)}
-      </select></label>
+      <label>Icon<span className="icon-select"><ItemIcon item={form} /><select value={form.icon} onChange={event => setForm({ ...form, icon: event.target.value })}>
+        <option value="">Automatic · {groceryIcon({ ...form, icon: '' }).label}</option>
+        {form.icon && !iconOptions.some(option => option.icon === form.icon) && <option value={form.icon}>Current · {groceryIcon(form).label}</option>}
+        {iconOptions.map(({ icon, label }) => <option key={icon} value={icon}>{label}</option>)}
+      </select></span></label>
       <label>Usually for<select value={form.usualUser} onChange={event => setForm({ ...form, usualUser: event.target.value as Grocery['usualUser'] })}><option value="">Unspecified</option><option>Refo</option><option>Hanna</option><option>Both</option></select></label>
       <label>Note<textarea value={form.note} onChange={event => setForm({ ...form, note: event.target.value })} maxLength={250} rows={2} /></label>
       <button className="primary" type="submit">Save grocery</button>
@@ -132,7 +134,7 @@ function JoinHousehold({ join }: { join: (fullName: string, invite: string) => P
       history.replaceState(null, '', location.pathname + location.search)
     } catch (error) {
       setMessage(typeof error === 'object' && error && 'code' in error && error.code === 'permission-denied'
-        ? 'This invite is invalid or has already been used.'
+        ? 'This invite is invalid or has reached its device limit.'
         : 'Could not join the shared list. Check your connection and try again.')
     } finally {
       setBusy(false)
