@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { get, set } from 'idb-keyval'
+import { del, get, set } from 'idb-keyval'
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
 import type { User } from 'firebase/auth'
 import { collection, onSnapshot, runTransaction, writeBatch, doc } from 'firebase/firestore'
-import { connect, householdId } from './sync'
+import { connect, fetchMember, householdId } from './sync'
 import { initialData, seed, starterBundles } from './model'
 import type { PlannerData, Records } from './model'
 
@@ -36,6 +36,7 @@ export function usePlanner() {
   const dataRef = useRef(data)
   const [ready, setReady] = useState(false)
   const [fullName, setFullName] = useState('')
+  const [membershipVersion, setMembershipVersion] = useState(0)
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(!firebase)
   const [pending, setPending] = useState(false)
@@ -134,23 +135,35 @@ export function usePlanner() {
     }
 
     let stopLists: (() => void) | undefined
-    const membership = doc(db, 'households', householdId, 'members', user.uid)
-    const stopMembership = onSnapshot(membership, { includeMetadataChanges: true }, snapshot => {
-      if (snapshot.exists() && !snapshot.metadata.hasPendingWrites) {
-        setFullName(snapshot.get('fullName') || '')
+    const controller = new AbortController()
+    const uid = user.uid
+    const memberCacheKey = `groceries-member:${firebase.db.app.options.projectId}:${householdId}:${uid}`
+    async function readMembership(token: string) {
+      const member = await fetchMember(uid, token, controller.signal)
+      const save = member ? set(memberCacheKey, member) : del(memberCacheKey)
+      void save.catch(() => {})
+      return member
+    }
+    const membership = online
+      ? user.getIdToken().then(readMembership).catch(() => get<{ fullName: string }>(memberCacheKey))
+      : get<{ fullName: string }>(memberCacheKey)
+    void membership.then(member => {
+      if (controller.signal.aborted) return
+      if (member) {
+        setFullName(member.fullName)
         setAccessDenied(false)
         setError('')
-        stopLists ??= listenToLists()
-      } else if (!snapshot.metadata.fromCache) {
-        stopLists?.()
-        stopLists = undefined
+        stopLists = listenToLists()
+      } else {
         update(initialData)
         setAccessDenied(true)
-        setError('This account does not have access to the household.')
+        setError('This device has not joined the household.')
       }
-    }, onError)
-    return () => { stopMembership(); stopLists?.() }
-  }, [user])
+    }).catch(() => {
+      if (!controller.signal.aborted) setError('Could not verify household access. Reconnect and reload.')
+    })
+    return () => { controller.abort(); stopLists?.() }
+  }, [user, membershipVersion, online])
 
   function commit(changes: Change[]) {
     if (!changes.length) return
@@ -217,11 +230,13 @@ export function usePlanner() {
     const { uid } = auth.currentUser ?? (await signInAnonymously(auth)).user
     const memberRef = doc(db, 'households', householdId, 'members', uid)
     const inviteRef = doc(db, 'households', householdId, 'invites', invite)
-    await runTransaction(db, async transaction => {
-      if ((await transaction.get(memberRef)).exists()) return
-      transaction.set(memberRef, { fullName, invite })
-      transaction.update(inviteRef, { usedBy: uid })
-    })
+    if (!navigator.onLine) throw new Error('You need a connection to join the household.')
+    const batch = writeBatch(db)
+    batch.set(memberRef, { fullName, invite })
+    batch.update(inviteRef, { usedBy: uid })
+    await batch.commit()
+    setAccessDenied(false)
+    setMembershipVersion(current => current + 1)
   }
 
   return { data, ready, authReady, user, fullName, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, undoShoppingAdditions, replaceLocal, loadDeviceData, importToHousehold, joinHousehold }
