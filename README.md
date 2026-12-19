@@ -4,7 +4,7 @@ A phone-first shopping list with a reusable grocery template. Add a one-off groc
 
 ## Grocery bundles
 
-Open **Quick add** under **Usual groceries**. Set up Refo’s or Hanna’s breakfast by picking the groceries in that bundle, or use **New bundle** to save another combination. Tap a saved bundle to add the items that are missing from the shopping list. Use its pencil button to make changes. The grocery editor lets you override each automatically chosen icon.
+Open **Quick add** under **Usual groceries**. Set up Refo’s or Hanna’s breakfast by picking the groceries in that bundle, or use **New bundle** to save another combination. Tap a saved bundle to add the items that are missing from the shopping list. Use its pencil button to add or remove groceries, then select **Save changes**. The grocery editor lets you override each automatically chosen icon.
 
 ## Run locally
 

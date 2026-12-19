@@ -62,11 +62,18 @@ function EditBundle({ bundle, template, save, remove, close }: {
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(() => new Set(bundle?.groceryIds))
   const selectedGroceries = template.filter(item => selected.has(item.id))
-  const matching = template.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()))
+  const available = template.filter(item => !selected.has(item.id)
+    && item.name.toLowerCase().includes(search.trim().toLowerCase()))
+  function addItem(id: string) {
+    setSelected(current => new Set([...current, id]))
+  }
+  function removeItem(id: string) {
+    setSelected(current => new Set([...current].filter(itemId => itemId !== id)))
+  }
   return <Dialog title={bundle ? `Edit ${bundleTitle(bundle)}` : 'New bundle'} close={close}>
     <form className="dialog-form bundle-form" onSubmit={event => {
       event.preventDefault()
-      if (singleLine(name) && selectedGroceries.length) {
+      if (singleLine(name) && (bundle || selectedGroceries.length)) {
         save({ name: singleLine(name), person, groceryIds: selectedGroceries.map(item => item.id) })
       }
     }}>
@@ -76,25 +83,31 @@ function EditBundle({ bundle, template, save, remove, close }: {
           {people.map(person => <option key={person}>{person}</option>)}
         </select></label>
       </div>
-      <label>Find usual groceries<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" /></label>
-      <fieldset className="bundle-picker">
-        <legend>Groceries · {selectedGroceries.length} selected</legend>
-        {matching.map(item => <label className="bundle-option" key={item.id}>
-          <input type="checkbox" checked={selected.has(item.id)} onChange={event => {
-            const checked = event.target.checked
-            setSelected(current => {
-              const next = new Set(current)
-              if (checked) next.add(item.id)
-              else next.delete(item.id)
-              return next
-            })
-          }} />
-          <ItemIcon item={item} /> {item.name}
-        </label>)}
-        {!matching.length && <p>{template.length ? 'No matching groceries.' : 'Add a grocery to your usual groceries first.'}</p>}
-      </fieldset>
-      <button className="primary" type="submit" disabled={!singleLine(name) || !selectedGroceries.length}>Save bundle</button>
-      {remove && <button className="text-button bundle-delete" type="button" onClick={remove}>Delete bundle</button>}
+      <section className="bundle-picker" aria-labelledby="bundle-current">
+        <h3 id="bundle-current">In this bundle · {selectedGroceries.length}</h3>
+        {selectedGroceries.length ? <ul>
+          {selectedGroceries.map(item => <li className="bundle-option" key={item.id}>
+            <ItemIcon item={item} /><span>{item.name}</span>
+            <button type="button" className="secondary" aria-label={`Remove ${item.name} from bundle`} onClick={() => removeItem(item.id)}>Remove</button>
+          </li>)}
+        </ul> : <p>Pick groceries from the list below.</p>}
+      </section>
+      <section className="bundle-picker" aria-labelledby="bundle-available">
+        <h3 id="bundle-available">Add from usual groceries</h3>
+        <label className="sr-only" htmlFor="bundle-search">Find usual groceries</label>
+        <input id="bundle-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search groceries" />
+        <ul>{available.map(item => <li className="bundle-option" key={item.id}>
+          <ItemIcon item={item} /><span>{item.name}</span>
+          <button type="button" className="secondary" aria-label={`Add ${item.name} to bundle`} onClick={() => addItem(item.id)}>Add</button>
+        </li>)}</ul>
+        {!available.length && <p>{search.trim() ? 'No matching groceries to add.' : 'Add more items in Usual groceries to see them here.'}</p>}
+      </section>
+      <div className="bundle-footer">
+        {remove && <button className="text-button bundle-delete" type="button" onClick={remove}>Delete bundle</button>}
+        <button className="primary" type="submit" disabled={!singleLine(name) || (!bundle && !selectedGroceries.length)}>
+          {bundle ? 'Save changes' : 'Save bundle'}
+        </button>
+      </div>
     </form>
   </Dialog>
 }
@@ -209,7 +222,10 @@ export default function App() {
 
   function addBundle(items: Grocery[]) {
     const missing = items.filter(item => !selected.has(item.id) && !openNames.has(item.name.toLowerCase()))
-    if (!missing.length) return
+    if (!missing.length) {
+      setNotice({ text: 'All bundle items are already in your cart' })
+      return
+    }
     const changes = addGroceries(missing)
     const already = items.length - missing.length
     setNotice({
@@ -362,20 +378,19 @@ export default function App() {
                 const item = templateById.get(id)
                 return item ? [item] : []
               })
-              const missing = items.filter(item => !selected.has(item.id) && !openNames.has(item.name.toLowerCase())).length
               const title = bundleTitle(bundle)
-              const addLabel = `Add ${missing} ${missing === 1 ? 'item' : 'items'}`
+              const itemCount = `${items.length} ${items.length === 1 ? 'item' : 'items'}`
               const Icon = bundle.person === 'Refo' ? Sunrise : bundle.person === 'Hanna' ? Coffee : ShoppingBasket
               return <article className={`bundle-card ${bundle.person === 'Refo' ? 'bundle-warm' : ''}`} key={bundle.id}>
-                <button type="button" className="bundle-main" disabled={Boolean(items.length && !missing)} aria-label={items.length ? `${title}, ${missing ? addLabel.toLowerCase() : 'all on list'}` : `Set up ${title}`}
+                <button type="button" className="bundle-main" aria-label={items.length ? `Add ${title} to cart, ${itemCount}` : `Set up ${title}`}
                   onClick={() => items.length ? addBundle(items) : setBundleEditor(bundle)}>
-                  <Icon size={20} aria-hidden="true" />
+                  <Icon size={24} aria-hidden="true" />
                   <strong>{title}</strong>
                   {items.length > 0 && <span className="bundle-preview" aria-hidden="true">
                     {items.slice(0, 3).map(item => <ItemIcon key={item.id} item={item} />)}
                     {items.length > 3 && <span>+{items.length - 3}</span>}
                   </span>}
-                  <span className="bundle-action">{!items.length ? 'Choose groceries' : missing ? <><Plus size={15} /> {addLabel}</> : <><Check size={15} /> All on list</>}</span>
+                  <span className="bundle-action">{items.length ? <><Plus size={16} /> Add to cart · {itemCount}</> : 'Choose groceries'}</span>
                 </button>
                 <button type="button" className="icon-button bundle-edit" aria-label={`Edit ${title}`} onClick={() => setBundleEditor(bundle)}><Pencil size={15} /></button>
               </article>
