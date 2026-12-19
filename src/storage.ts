@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { get, set } from 'idb-keyval'
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { onAuthStateChanged, signInAnonymously } from 'firebase/auth'
 import type { User } from 'firebase/auth'
-import { collection, onSnapshot, writeBatch, doc } from 'firebase/firestore'
+import { collection, onSnapshot, runTransaction, writeBatch, doc } from 'firebase/firestore'
 import { connect, householdId } from './sync'
 import { initialData, seed, starterBundles } from './model'
 import type { PlannerData, Records } from './model'
 
 const firebase = connect()
 const storageKey = 'groceries-planner.v1'
+
+async function loadDeviceData() {
+  const saved = await get<PlannerData>(storageKey)
+  return saved ? { ...saved, bundles: saved.bundles ?? starterBundles } : null
+}
 
 type Change = {
   [K in keyof Records]: { key: K; id: string; fields: Partial<Records[K]> }
@@ -30,6 +35,7 @@ export function usePlanner() {
   const [data, setData] = useState(initialData)
   const dataRef = useRef(data)
   const [ready, setReady] = useState(false)
+  const [fullName, setFullName] = useState('')
   const [user, setUser] = useState<User | null>(null)
   const [authReady, setAuthReady] = useState(!firebase)
   const [pending, setPending] = useState(false)
@@ -58,6 +64,7 @@ export function usePlanner() {
       return onAuthStateChanged(firebase.auth, user => {
         update(initialData)
         setReady(false)
+        setFullName('')
         setError('')
         setAccessDenied(false)
         setPending(false)
@@ -66,8 +73,8 @@ export function usePlanner() {
       })
     }
     let active = true
-    get<PlannerData>(storageKey).then(saved => {
-      if (active && saved) update({ ...saved, bundles: saved.bundles ?? starterBundles })
+    loadDeviceData().then(saved => {
+      if (active && saved) update(saved)
     }).catch(() => {
       if (active) setError('This browser could not load saved groceries.')
     }).finally(() => {
@@ -129,7 +136,8 @@ export function usePlanner() {
     let stopLists: (() => void) | undefined
     const membership = doc(db, 'households', householdId, 'members', user.uid)
     const stopMembership = onSnapshot(membership, { includeMetadataChanges: true }, snapshot => {
-      if (snapshot.exists()) {
+      if (snapshot.exists() && !snapshot.metadata.hasPendingWrites) {
+        setFullName(snapshot.get('fullName') || '')
         setAccessDenied(false)
         setError('')
         stopLists ??= listenToLists()
@@ -180,15 +188,41 @@ export function usePlanner() {
     if (!firebase) saveLocal(data)
   }
 
-  function login(email: string, password: string) {
-    if (!firebase) return
-    return signInWithEmailAndPassword(firebase.auth, email, password)
+  async function importToHousehold(source: PlannerData) {
+    if (!firebase || !user) throw new Error('Sign in before importing groceries.')
+    const { db } = firebase
+    const entries = [
+      ...source.template.map(item => ({ key: 'template', item })),
+      ...source.shopping.filter(item => item.status !== 'removed').map(item => ({ key: 'shopping', item })),
+      ...source.bundles.map(item => ({ key: 'bundles', item })),
+    ]
+    if (entries.length > 450) throw new Error('This backup has more than 450 records. A smaller backup is needed.')
+    return runTransaction(db, async transaction => {
+      const records = await Promise.all(entries.map(async ({ key, item }) => ({
+        item, snapshot: await transaction.get(doc(db, 'households', householdId, key, item.id)),
+      })))
+      let added = 0
+      for (const { item, snapshot } of records) {
+        if (snapshot.exists()) continue
+        transaction.set(snapshot.ref, item)
+        added++
+      }
+      return added
+    })
   }
 
-  function logout() {
-    if (!firebase) return
-    return signOut(firebase.auth)
+  async function joinHousehold(fullName: string, invite: string) {
+    if (!firebase || !/^[0-9a-f]{48}$/.test(invite)) throw new Error('Invalid invitation.')
+    const { auth, db } = firebase
+    const { uid } = auth.currentUser ?? (await signInAnonymously(auth)).user
+    const memberRef = doc(db, 'households', householdId, 'members', uid)
+    const inviteRef = doc(db, 'households', householdId, 'invites', invite)
+    await runTransaction(db, async transaction => {
+      if ((await transaction.get(memberRef)).exists()) return
+      transaction.set(memberRef, { fullName, invite })
+      transaction.update(inviteRef, { usedBy: uid })
+    })
   }
 
-  return { data, ready, authReady, user, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, undoShoppingAdditions, replaceLocal, login, logout }
+  return { data, ready, authReady, user, fullName, shared: Boolean(firebase), online, pending, fromCache, accessDenied, error, commit, undoShoppingAdditions, replaceLocal, loadDeviceData, importToHousehold, joinHousehold }
 }

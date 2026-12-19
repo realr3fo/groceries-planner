@@ -112,18 +112,28 @@ function EditBundle({ bundle, template, save, remove, close }: {
   </Dialog>
 }
 
-function Login({ login }: { login: (email: string, password: string) => unknown | Promise<unknown> }) {
+function JoinHousehold({ join }: { join: (fullName: string, invite: string) => Promise<void> }) {
+  const invite = new URLSearchParams(location.hash.slice(1)).get('invite')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const validInvite = Boolean(invite && /^[0-9a-f]{48}$/.test(invite))
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
+    if (!invite || busy) return
+    const fullName = singleLine(String(new FormData(event.currentTarget).get('fullName') ?? ''))
+    if (fullName.length < 2) {
+      setMessage('Enter your full name.')
+      return
+    }
     setBusy(true)
     setMessage('')
     try {
-      await login(String(form.get('email')).trim(), String(form.get('password')))
-    } catch {
-      setMessage('Could not sign in. Check your email, password, and connection.')
+      await join(fullName, invite)
+      history.replaceState(null, '', location.pathname + location.search)
+    } catch (error) {
+      setMessage(typeof error === 'object' && error && 'code' in error && error.code === 'permission-denied'
+        ? 'This invite is invalid or has already been used.'
+        : 'Could not join the shared list. Check your connection and try again.')
     } finally {
       setBusy(false)
     }
@@ -131,13 +141,14 @@ function Login({ login }: { login: (email: string, password: string) => unknown 
   return <main className="login">
     <div className="brand-icon"><ShoppingBasket size={25} /></div>
     <h1>Groceries Planner</h1>
-    <p>Sign in to open your household’s shopping list.</p>
-    <form className="dialog-form" onSubmit={submit}>
-      <label>Email<input type="email" name="email" autoComplete="email" required /></label>
-      <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>
-      <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      {message && <p role="alert">{message}</p>}
-    </form>
+    {validInvite ? <>
+      <p>Enter your name to join the shared grocery list.</p>
+      <form className="dialog-form" onSubmit={submit}>
+        <label>Full name<input name="fullName" autoComplete="name" minLength={2} maxLength={100} required /></label>
+        <button className="primary" disabled={busy}>{busy ? 'Joining…' : 'Join shared list'}</button>
+        {message && <p role="status">{message}</p>}
+      </form>
+    </> : <p>Open your private household invite on this device to join the shared list.</p>}
   </main>
 }
 
@@ -158,6 +169,7 @@ export default function App() {
   const [importText, setImportText] = useState<string | null>(null)
   const [settings, setSettings] = useState(false)
   const [backup, setBackup] = useState<PlannerData | null>(null)
+  const [importing, setImporting] = useState(false)
   const [backupError, setBackupError] = useState('')
   const [copied, setCopied] = useState<CopyPart | null>(null)
   const [manualCopy, setManualCopy] = useState<{ heading: string; text: string } | null>(null)
@@ -284,10 +296,12 @@ export default function App() {
   }
 
   if (!planner.authReady) return <main className="login">Opening groceries…</main>
-  if (planner.shared && !planner.user) return <Login login={planner.login} />
+  const hasInvite = new URLSearchParams(location.hash.slice(1)).has('invite')
+  if (planner.shared && (!planner.user || planner.accessDenied || (!planner.ready && hasInvite))) {
+    return <JoinHousehold join={planner.joinHousehold} />
+  }
   if (!planner.ready || planner.accessDenied) return <main className="login">
     <h1>Groceries Planner</h1><p role="status">{planner.error || 'Opening the shopping list…'}</p>
-    {planner.user && <button className="secondary" onClick={() => void planner.logout()}>Sign out</button>}
   </main>
 
   return <>
@@ -461,10 +475,20 @@ export default function App() {
     </Dialog>}
     {settings && <Dialog title="Settings" close={() => { setSettings(false); setBackup(null); setBackupError('') }}>
       <div className="dialog-form">
-        <p>{planner.user ? `Signed in as ${planner.user.email}` : 'This list is saved on this device.'}</p>
+        <p>{planner.user ? `Shared household${planner.fullName ? ` · ${planner.fullName}` : ''}` : 'This list is saved on this device.'}</p>
         <button className="secondary" onClick={downloadBackup}>Download backup</button>
-        {!planner.shared && <>
-          <label>Open a backup<input type="file" accept=".json,application/json" onChange={async event => {
+        {planner.shared && <button className="secondary" disabled={importing} onClick={async () => {
+          setBackup(null)
+          setBackupError('')
+          try {
+            const saved = await planner.loadDeviceData()
+            if (saved) setBackup(saved)
+            else setBackupError('There are no groceries saved separately on this device.')
+          } catch {
+            setBackupError('Could not read the groceries saved on this device.')
+          }
+        }}>Use groceries from this device</button>}
+        <label>Open a backup<input type="file" accept=".json,application/json" disabled={importing} onChange={async event => {
             const file = event.target.files?.[0]
             setBackup(null)
             setBackupError('')
@@ -476,19 +500,31 @@ export default function App() {
               setBackupError('Choose a valid Groceries Planner backup under 2 MB.')
             }
           }} /></label>
-          {backupError && <p role="alert">{backupError}</p>}
-          {backup && <>
-            <p>This backup has {backup.template.filter(item => !item.deleted).length} usual groceries and {backup.shopping.filter(item => item.status !== 'removed').length} shopping entries and {backup.bundles.filter(bundle => !bundle.deleted).length} bundles. Restoring replaces the current data on this device.</p>
-            <button className="primary" onClick={() => {
+        {backupError && <p role="alert">{backupError}</p>}
+        {backup && <>
+          <p>Ready to import {backup.template.filter(item => !item.deleted).length} usual groceries, {backup.shopping.filter(item => item.status !== 'removed').length} shopping entries, and {backup.bundles.filter(bundle => !bundle.deleted).length} bundles. {planner.shared ? 'Existing shared records with the same ID will be kept.' : 'Restoring replaces the current data on this device.'}</p>
+          <button className="primary" disabled={importing || (planner.shared && !planner.online)} onClick={async () => {
+            if (!planner.shared) {
               planner.replaceLocal(backup)
-              setBackup(null)
-              setSettings(false)
               setNotice({ text: 'Backup restored' })
-            }}>Restore this backup</button>
-          </>}
+            } else {
+              setImporting(true)
+              setBackupError('')
+              try {
+                const added = await planner.importToHousehold(backup)
+                setNotice({ text: added ? 'Groceries copied to the shared list' : 'These groceries are already shared' })
+              } catch {
+                setBackupError('Could not import these groceries. Reconnect and try a backup with at most 450 records.')
+                return
+              } finally {
+                setImporting(false)
+              }
+            }
+            setBackup(null)
+            setSettings(false)
+          }}>{importing ? 'Importing…' : planner.shared ? 'Import into shared groceries' : 'Restore this backup'}</button>
         </>}
-        {planner.user && <button className="secondary" onClick={() => void planner.logout()}>Sign out</button>}
-      </div>
+          </div>
     </Dialog>}
     {notice && <div className="toast"><span role="status">{notice.text}</span>{notice.undo && <button onClick={() => { notice.undo?.(); setNotice(null) }}>Undo</button>}</div>}
   </>

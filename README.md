@@ -17,13 +17,13 @@ With no Firebase configuration, the app uses IndexedDB on the current device. Se
 
 ## Share a list
 
-1. Use a dedicated Firebase project with Cloud Firestore and Email/Password sign-in enabled. Create the two household accounts in Authentication.
+1. Use a dedicated Firebase project with Cloud Firestore and Anonymous sign-in enabled.
 2. Deploy `firestore.rules` to that project with `firebase deploy --only firestore:rules --project YOUR_PROJECT_ID`.
-3. In Firestore, create `households/groceries/members/USER_UID` for each approved account. Each document can contain a field such as `active: true`; document existence grants access. Removing a member document revokes access when the device reconnects.
-4. Register a Firebase web app, then copy `.env.example` to `.env.local` and fill in its public web configuration. Add the same variables to the Vercel project for a shared deployment. Set `VITE_HOUSEHOLD_ID` to match the household document ID if it differs from `groceries`.
-5. Sign in once on each phone while online. Confirm both can add groceries and see the other phone’s changes. Firebase caches the household data for offline browsing and queued writes.
+3. Register a Firebase web app, then copy `.env.example` to `.env.local` and fill in its public web configuration. Add the same variables to the Vercel project for a shared deployment. Set `VITE_HOUSEHOLD_ID` to match the household document ID if it differs from `groceries`.
+4. Create two single-use invite documents at `households/groceries/invites/INVITE_ID`, each with the field `usedBy` set to null. Use a separate cryptographically random 48-character lowercase hexadecimal ID per invite (for example, generate one with `openssl rand -hex 24`). Give each person their own private `https://YOUR_APP/#invite=INVITE_ID` link.
+5. On each phone, open its invite in the browser you plan to use and enter your full name. The browser stays joined. A fresh browser or cleared site data needs a new invite. Remove a member document in Firestore to revoke that device’s access when it reconnects.
 
-Use a separate Firebase project for previews if you want to test on a shared backend. Keep administrative credentials and backups outside the repository. Local mode and the signed-in household use separate data stores.
+Use a separate Firebase project for previews if you want to test on a shared backend. Keep administrative credentials and backups outside the repository. To bring over a local setup after signing in, use **Settings → Use groceries from this device**, or open a backup from another device. Confirm **Import into shared groceries** while online. Imports keep existing shared records with the same ID.
 
 ## Todoist
 

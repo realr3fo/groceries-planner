@@ -1,13 +1,36 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function memberPath(householdId, userId) {
+      return /databases/$(database)/documents/households/$(householdId)/members/$(userId);
+    }
+
+    function invitePath(householdId, inviteId) {
+      return /databases/$(database)/documents/households/$(householdId)/invites/$(inviteId);
+    }
+
     function householdMember(householdId) {
-      return request.auth != null &&
-        exists(/databases/$(database)/documents/households/$(householdId)/members/$(request.auth.uid));
+      return request.auth != null && exists(memberPath(householdId, request.auth.uid));
     }
 
     match /households/{householdId}/members/{userId} {
       allow get: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['fullName', 'invite'])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2 && request.resource.data.fullName.size() <= 100
+        && request.resource.data.invite is string
+        && request.resource.data.invite.matches('^[0-9a-f]{48}$')
+        && get(invitePath(householdId, request.resource.data.invite)).data.usedBy == null
+        && getAfter(invitePath(householdId, request.resource.data.invite)).data.usedBy == userId;
+    }
+
+    match /households/{householdId}/invites/{inviteId} {
+      allow update: if request.auth != null && resource.data.usedBy == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy'])
+        && request.resource.data.usedBy == request.auth.uid
+        && !exists(memberPath(householdId, request.auth.uid))
+        && getAfter(memberPath(householdId, request.auth.uid)).data.invite == inviteId;
     }
 
     match /households/{householdId}/template/{itemId} {
